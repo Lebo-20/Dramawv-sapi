@@ -1,0 +1,33 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Telegram session files
+*.session
+*.session-journal
+
+# Database / Credentials
+token.json
+credentials.json
+
+# Local directories
+temp/
+output/
+downloads/
+
+# Logs
+*.log
+
+# OS generated files
+.DS_Store
+Thumbs.db
