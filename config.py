@@ -19,7 +19,7 @@ DRAMAWAVE_TOKEN = os.getenv("DRAMAWAVE_TOKEN", "5cf419a4c7fb1c8585314b9f797bf77e
 DATABASE_URL = os.getenv("DATABASE_URL")
 
 # Video Processing Settings
-MAX_WORKERS = 3  # Parallel tasks
+MAX_WORKERS = 5  # Increased for better multi-user concurrency
 TEMP_DIR = os.path.join(os.getcwd(), "temp")
 OUTPUT_DIR = os.path.join(os.getcwd(), "output")
 

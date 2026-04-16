@@ -130,44 +130,36 @@ async def process_drama(
         subtitle_local = None
 
         if subtitle_info:
-            # Download subtitle SRT file to local temp
             sub_url = subtitle_info.get("subtitle", "")
             if sub_url:
                 sub_path = os.path.join(temp_drama_dir, f"ep{ep_num:03d}.srt")
-                try:
-                    async with httpx.AsyncClient(timeout=30) as http:
-                        r = await http.get(sub_url)
-                        if r.status_code == 200:
-                            with open(sub_path, "wb") as f:
-                                f.write(r.content)
-                            subtitle_local = sub_path
-                except Exception as e:
-                    logger.warning(f"Subtitle download failed for ep {ep_num}: {e}")
+                await update_status(f"⬇️ Downloading Sub Ep {ep_num}")
+                if await processor.download_file(sub_url, sub_path):
+                    subtitle_local = sub_path
 
+        temp_vid = os.path.join(temp_drama_dir, f"raw_ep{ep_num:03d}.mp4")
+        if stream_url:
+            await update_status("ARIA2C", build_progress_bar(f"⬇️ Downloading Ep {ep_num}", 50))
+            if not await processor.download_file(stream_url, temp_vid):
+                logger.error(f"aria2c failed for ep {ep_num}")
+                continue
+        
+        await update_status("🔥 BURNING SUB", f"\n{progress_bar}")
+        ret = -1
         if subtitle_local and os.path.exists(subtitle_local):
-            await update_status(
-                build_progress_bar(
-                    f"🔥 Burning Sub Episode {ep_num}/{ep_count}",
-                    int(ep_num / ep_count * 100)
-                )
-            )
             ret = await processor.download_and_burn(
-                stream_url, subtitle_local, ep_output, crf=crf
+                temp_vid, subtitle_local, ep_output, crf=crf
             )
         else:
-            # Download without subtitle burn
-            cmd = [
-                "ffmpeg", "-y", "-i", stream_url,
-                "-c:v", "libx264", "-crf", crf, "-preset", "veryfast",
-                "-c:a", "aac", "-b:a", "128k", ep_output
-            ]
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL
-            )
-            await proc.wait()
-            ret = proc.returncode
+            # Simple remux/copy since we already downloaded it
+             import shutil
+             shutil.move(temp_vid, ep_output)
+             ret = 0
+
+        # Remove temp raw file
+        if os.path.exists(temp_vid):
+            try: os.remove(temp_vid)
+            except: pass
 
         if ret == 0 and os.path.exists(ep_output):
             downloaded_files.append(ep_output)
@@ -231,6 +223,40 @@ def register_handlers(client, queue: TaskQueue, api: DramawaveAPI, processor: Vi
         async def _process(task: PriorityTask):
             await process_drama(client, task, api, processor, uploader, db)
         return _process
+
+    # ─── /update ─────────────────────────────────────────────────────
+    @client.on(events.NewMessage(pattern="/update"))
+    async def update_handler(event):
+        if event.sender_id != config.ADMIN_ID:
+            return
+
+        msg = await event.respond("🔄 **UPDATE BOT SYSTEM**\n━━━━━━━━━━━━━━━━━━━━\n⏳ Mengambil update dari GitHub...")
+        
+        try:
+            # 1. Git pull
+            import subprocess
+            process = subprocess.Popen(["git", "pull"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            stdout, stderr = await asyncio.get_event_loop().run_in_executor(None, process.communicate)
+            
+            if process.returncode != 0:
+                await msg.edit(f"❌ **Git Pull Gagal**\n`{stderr.decode()}`")
+                return
+
+            await msg.edit("🔄 **UPDATE BOT SYSTEM**\n━━━━━━━━━━━━━━━━━━━━\n📦 Menginstall dependency terbaru...")
+            
+            # 2. Pip install
+            process = subprocess.Popen(["pip", "install", "-r", "requirements.txt"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            await asyncio.get_event_loop().run_in_executor(None, process.communicate)
+
+            await msg.edit("🔄 **UPDATE BOT SYSTEM**\n━━━━━━━━━━━━━━━━━━━━\n♻️ Restarting bot...")
+            await asyncio.sleep(2)
+            
+            # 3. Restart process
+            import sys
+            os.execv(sys.executable, ['python'] + sys.argv)
+            
+        except Exception as e:
+            await msg.edit(f"❌ **Update Error:**\n`{str(e)}`")
 
     # ─── /start ──────────────────────────────────────────────────────
     @client.on(events.NewMessage(pattern="/start"))

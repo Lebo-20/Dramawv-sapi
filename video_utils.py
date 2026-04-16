@@ -36,29 +36,45 @@ class VideoProcessor:
         await asyncio.gather(process.wait(), log_stderr(process.stderr))
         return process.returncode
 
+    async def download_file(self, url, output_path, connections=16):
+        """Download a file using aria2c for maximum speed."""
+        logger.info(f"Downloading with aria2c: {url} -> {output_path}")
+        cmd = [
+            'aria2c', '--continue=true', '--max-connection-per-server=' + str(connections),
+            '--split=' + str(connections), '--min-split-size=1M', 
+            '--user-agent=Mozilla/5.0', '--out', os.path.basename(output_path),
+            '--dir', os.path.dirname(output_path), url
+        ]
+        
+        # Note: aria2c might rename if file exists. We use --out to be sure.
+        process = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
+        )
+        stdout, stderr = await process.communicate()
+        
+        if process.returncode != 0:
+            logger.error(f"aria2c failed with code {process.returncode}: {stderr.decode()}")
+            return False
+        return True
+
     def get_crf(self, ep_count):
         if ep_count > 25: return "26"
         if ep_count > 10: return "24"
         return "22"
 
-    async def download_and_burn(self, stream_url, subtitle_url, output_path, crf="22", progress_callback=None):
-        # cmd = [
-        #     'ffmpeg', '-y', '-i', stream_url,
-        #     '-vf', f"subtitles='{subtitle_url}':force_style='{config.SUBTITLE_STYLE}'",
-        #     '-c:v', 'libx264', '-crf', crf, '-preset', 'fast',
-        #     '-c:a', 'copy', output_path
-        # ]
-        # Note: If subtitle_url is local, it's easier. If remote, ffmpeg can handle some.
-        # But safest is to download subtitle first if it's external.
-        
-        # Using complex filter for burning subtitles
-        # Assuming subtitle_url is a path to a .srt or .vtt file
-        # If it's an m3u8 stream, we might need to download it first or use specific filters.
-        # For now, let's assume subtitle_url is reachable by FFmpeg.
+    async def download_and_burn(self, stream_path, subtitle_path, output_path, crf="22", progress_callback=None):
+        """
+        Burn subtitles into video. 
+        stream_path and subtitle_path should be local for best results.
+        """
+        # Escape paths for ffmpeg filter
+        sub_path_esc = subtitle_path.replace("\\", "/").replace(":", "\\:")
         
         cmd = [
-            'ffmpeg', '-y', '-i', stream_url,
-            '-vf', f"subtitles={subtitle_url}:force_style='{config.SUBTITLE_STYLE}'",
+            'ffmpeg', '-y', '-i', stream_path,
+            '-vf', f"subtitles='{sub_path_esc}':force_style='{config.SUBTITLE_STYLE}'",
             '-c:v', 'libx264', '-crf', crf, '-preset', 'veryfast',
             '-c:a', 'aac', '-b:a', '128k',
             output_path
